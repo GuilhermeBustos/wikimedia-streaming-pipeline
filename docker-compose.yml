@@ -1,0 +1,93 @@
+# Stack: Redpanda (Kafka API) + Redpanda Console + app services.
+# Every image is multi-arch (amd64/arm64); never pin `platform:` here.
+# Values like ${KAFKA_TOPIC:-...} come from .env when present, else the default after ":-".
+
+name: wikimedia-pipeline
+
+x-app: &app
+  image: ${APP_IMAGE:-wikimedia-streaming-pipeline:local}
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    # Containers always talk to the internal listener and write to the bind-mounted folder.
+    KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
+    DATA_DIR: /app/data
+  volumes:
+    - ./data:/app/data
+  depends_on:
+    redpanda-init:
+      condition: service_completed_successfully
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v26.2.8
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      # internal: other containers (redpanda:9092); external: tools on the host (localhost:19092)
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot job: creates the topic (idempotent) and exits.
+  redpanda-init:
+    image: redpandadata/redpanda:v26.2.8
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        rpk topic describe "$${TOPIC}" -X brokers=redpanda:9092 >/dev/null 2>&1
+        || rpk topic create "$${TOPIC}" -X brokers=redpanda:9092 -p 3
+      - --
+    environment:
+      TOPIC: ${KAFKA_TOPIC:-wikimedia.recentchange}
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  redpanda-console:
+    image: redpandadata/console:v3.15.0
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports:
+      - "8080:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  # producer (step 3) and pipeline (steps 4-6) are added with their code.
+
+  jupyter:
+    <<: *app
+    command:
+      - jupyter
+      - lab
+      - --ip=0.0.0.0
+      - --port=8888
+      - --no-browser
+      - --allow-root
+      - --ServerApp.root_dir=/app
+      - --IdentityProvider.token=
+    volumes:
+      - ./data:/app/data
+      - ./notebooks:/app/notebooks
+    ports:
+      # Bound to localhost only, since the token is disabled.
+      - "127.0.0.1:8888:8888"
+      # Spark UI of sessions started from the notebook
+      - "127.0.0.1:4040:4040"
+
+volumes:
+  redpanda-data:

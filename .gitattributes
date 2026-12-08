@@ -1,0 +1,8 @@
+# Normalize line endings to LF so Windows checkouts don't break container entrypoints.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binary files
+*.parquet binary
+*.png binary
+*.jpg binary

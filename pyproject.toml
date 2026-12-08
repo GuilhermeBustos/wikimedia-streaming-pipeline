@@ -3,7 +3,10 @@ name = "pipeline"
 version = "0.1.0"
 description = "Stream pipeline: Wikimedia EventStreams -> Redpanda -> Spark Structured Streaming -> Parquet (bronze/silver/gold)"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "jupyterlab>=4.6.7",
+    "pyspark>=4.3.0",
+]
 
 [dependency-groups]
 dev = [

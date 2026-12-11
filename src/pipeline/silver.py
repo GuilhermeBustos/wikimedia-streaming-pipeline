@@ -24,6 +24,7 @@ from __future__ import annotations
 from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQuery
+from pyspark.sql.types import StructType
 
 from pipeline.config import Settings
 from pipeline.schemas import BRONZE_SCHEMA, CORRUPT_RECORD_COLUMN, RECENTCHANGE_SCHEMA
@@ -171,6 +172,16 @@ def to_quarantine(validated_df: DataFrame) -> DataFrame:
         # Bronze's date, since a broken event may have no usable event time.
         "ingest_date",
     )
+
+
+def silver_schema(spark: SparkSession) -> StructType:
+    """Schema of the silver Parquet, for stages that read it back as a stream.
+
+    Derived by running the silver transforms on an empty bronze DataFrame, so it can never
+    drift from what `to_silver` actually writes.
+    """
+    empty_bronze = spark.createDataFrame([], BRONZE_SCHEMA)
+    return to_silver(validate(drop_canary(parse_events(empty_bronze)))).schema
 
 
 def validated_events(spark: SparkSession, settings: Settings) -> DataFrame:

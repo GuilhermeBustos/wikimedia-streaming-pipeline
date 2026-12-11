@@ -154,7 +154,7 @@ flowchart LR
 ```
 
 Esse processo publica a imagem, mas não atualiza sozinho uma máquina em que o pipeline já está
-rodando. A atualização é feita com os dois comandos da seção 2 abaixo.
+rodando. A atualização é manual, com `docker compose pull` e `docker compose up -d`.
 
 ### 1. Integração contínua
 
@@ -173,18 +173,42 @@ Na `main`, o job `image` também publica a imagem no GitHub Container Registry (
 
 ### 2. Executar com a imagem publicada
 
-Na pasta do repositório clonado, copie o arquivo `.env.example` para `.env` e remova o `#` da linha
-`APP_IMAGE`. Depois, baixe as imagens e suba os serviços:
+Há duas formas de obter a imagem da aplicação:
+
+| Forma | Quando usar | Precisa de `.env`? |
+|---|---|---|
+| Gerar localmente, como em [Como executar](#como-executar) | Para desenvolver ou testar o projeto | Não |
+| Baixar a imagem publicada pela CI | Para executar em outra máquina, sem gerar nada | Sim |
+
+Esta seção mostra a segunda forma. A variável `APP_IMAGE` diz ao Compose qual imagem usar. Ela não
+existe por padrão: é definida em um arquivo `.env`, que você cria na pasta do projeto.
+
+**1.** Crie o `.env` a partir do exemplo (no cmd do Windows, use `copy` no lugar de `cp`):
+
+```bash
+cp .env.example .env
+```
+
+**2.** Abra o `.env` e apague o `#` do início da linha `APP_IMAGE`, que deve ficar assim:
+
+```
+APP_IMAGE=ghcr.io/guilhermebustos/wikimedia-streaming-pipeline:latest
+```
+
+**3.** Baixe as imagens:
 
 ```bash
 docker compose pull
 ```
 
+**4.** Suba todos os serviços:
+
 ```bash
 docker compose up -d
 ```
 
-Sem `APP_IMAGE`, o Compose gera a imagem localmente, com `docker compose up -d --build`.
+Para voltar a gerar a imagem localmente, coloque o `#` de volta e execute
+`docker compose up -d --build`.
 
 ### 3. Conferir
 

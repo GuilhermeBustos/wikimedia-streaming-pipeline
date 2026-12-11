@@ -1,7 +1,7 @@
-# Stack: Redpanda (Kafka API) + Redpanda Console + app services.
-# Every image is multi-arch (amd64/arm64); never pin `platform:` here.
-# Values like ${KAFKA_TOPIC:-...} come from .env when present, else the default after ":-".
-
+# Redpanda (Kafka API), its Console, the producer, the Spark pipeline and JupyterLab.
+# Settings come from .env when present, else from the defaults below.
+# Containers reach Kafka at redpanda:9092; tools on the host use localhost:19092.
+# Run the tests with `docker compose run --rm tests`.
 name: wikimedia-pipeline
 
 x-app: &app
@@ -13,7 +13,6 @@ x-app: &app
     - path: .env
       required: false
   environment:
-    # Containers always talk to the internal listener and write to the bind-mounted folder.
     KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}
     DATA_DIR: /app/data
   volumes:
@@ -31,7 +30,6 @@ services:
       - --mode=dev-container
       - --smp=1
       - --memory=1G
-      # internal: other containers (redpanda:9092); external: tools on the host (localhost:19092)
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
     ports:
@@ -44,7 +42,6 @@ services:
       timeout: 5s
       retries: 20
 
-  # One-shot job: creates the topic (idempotent) and exits.
   redpanda-init:
     image: redpandadata/redpanda:v26.2.8
     entrypoint: ["/bin/bash", "-c"]
@@ -69,21 +66,17 @@ services:
       redpanda:
         condition: service_healthy
 
-  # Reads Wikimedia EventStreams (SSE) and writes each event to the Kafka topic.
   producer:
     <<: *app
     command: ["python", "-m", "producer"]
     restart: unless-stopped
 
-  # Spark Structured Streaming: Kafka -> bronze -> silver + quarantine -> gold Parquet.
   pipeline:
     <<: *app
     command: ["python", "-m", "pipeline"]
     restart: unless-stopped
-    # Let running micro-batches finish and checkpoints settle on `docker compose stop`.
     stop_grace_period: 60s
     ports:
-      # Spark UI (jupyter already uses 4040 on the host)
       - "127.0.0.1:4041:4040"
 
   jupyter:
@@ -101,13 +94,9 @@ services:
       - ./data:/app/data
       - ./notebooks:/app/notebooks
     ports:
-      # Bound to localhost only, since the token is disabled.
       - "127.0.0.1:8888:8888"
-      # Spark UI of sessions started from the notebook
       - "127.0.0.1:4040:4040"
 
-  # Unit and streaming tests (Spark runs inside the container, never on the host).
-  # Not started by `docker compose up`; run with `docker compose run --rm tests`.
   tests:
     image: wikimedia-streaming-pipeline:test
     build:
@@ -115,7 +104,6 @@ services:
       target: test
     profiles: ["test"]
     volumes:
-      # Mount the code so edits are tested without rebuilding the image.
       - ./src:/app/src
       - ./producer:/app/producer
       - ./tests:/app/tests

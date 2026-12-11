@@ -124,7 +124,6 @@ def to_silver(validated_df: DataFrame) -> DataFrame:
     return validated_df.filter(F.size("validation_errors") == 0).select(
         e["meta"]["id"].alias("event_id"),
         event_time.alias("event_time"),
-        F.to_date(event_time).alias("event_date"),
         F.to_timestamp(e["meta"]["dt"]).alias("emitted_at"),
         e["id"].alias("rc_id"),
         e["wiki"].alias("wiki"),
@@ -151,6 +150,11 @@ def to_silver(validated_df: DataFrame) -> DataFrame:
         "kafka_timestamp",
         "ingested_at",
         F.current_timestamp().alias("processed_at"),
+        # Partition column, kept LAST on purpose. A stream that reads silver back (gold) and
+        # starts before any silver file exists can't tell it is a partition column yet; once
+        # files arrive, Spark appends it after the data columns. If it sat anywhere else, every
+        # column after it would shift by one position.
+        F.to_date(event_time).alias("event_date"),
     )
 
 
@@ -169,7 +173,8 @@ def to_quarantine(validated_df: DataFrame) -> DataFrame:
         "kafka_timestamp",
         "ingested_at",
         F.current_timestamp().alias("quarantined_at"),
-        # Bronze's date, since a broken event may have no usable event time.
+        # Partition column (last, see to_silver): bronze's date, since a broken event may have
+        # no usable event time.
         "ingest_date",
     )
 

@@ -43,7 +43,8 @@ def to_bronze(kafka_df: DataFrame) -> DataFrame:
         F.col("offset"),
         F.col("timestamp").alias("kafka_timestamp"),
         F.current_timestamp().alias("ingested_at"),
-        # Partition column: one folder per day keeps the Parquet files easy to browse.
+        # Partition column: one folder per day keeps the Parquet files easy to browse. Kept last
+        # so silver can read bronze back as a stream safely (see silver.to_silver).
         F.to_date(F.col("timestamp")).alias("ingest_date"),
     )
 

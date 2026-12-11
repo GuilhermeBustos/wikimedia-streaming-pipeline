@@ -19,12 +19,15 @@ from pyspark.sql.streaming import StreamingQuery
 
 from pipeline.bronze import start_bronze
 from pipeline.config import Settings, load_settings
+from pipeline.silver import start_quarantine, start_silver
 from pipeline.spark import build_spark
 
 log = logging.getLogger("pipeline")
 
 STAGES: dict[str, Callable[[SparkSession, Settings], StreamingQuery]] = {
     "bronze": start_bronze,
+    "silver": start_silver,
+    "quarantine": start_quarantine,
 }
 
 # How often the main loop wakes up to check for a stop signal.

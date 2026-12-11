@@ -73,7 +73,7 @@ services:
     command: ["python", "-m", "producer"]
     restart: unless-stopped
 
-  # Spark Structured Streaming: Kafka -> bronze -> silver + quarantine (later gold) Parquet.
+  # Spark Structured Streaming: Kafka -> bronze -> silver + quarantine -> gold Parquet.
   pipeline:
     <<: *app
     command: ["python", "-m", "pipeline"]

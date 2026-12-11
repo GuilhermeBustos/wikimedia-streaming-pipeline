@@ -6,7 +6,9 @@ name: wikimedia-pipeline
 
 x-app: &app
   image: ${APP_IMAGE:-wikimedia-streaming-pipeline:local}
-  build: .
+  build:
+    context: .
+    target: app
   env_file:
     - path: .env
       required: false
@@ -103,6 +105,20 @@ services:
       - "127.0.0.1:8888:8888"
       # Spark UI of sessions started from the notebook
       - "127.0.0.1:4040:4040"
+
+  # Unit and streaming tests (Spark runs inside the container, never on the host).
+  # Not started by `docker compose up`; run with `docker compose run --rm tests`.
+  tests:
+    image: wikimedia-streaming-pipeline:test
+    build:
+      context: .
+      target: test
+    profiles: ["test"]
+    volumes:
+      # Mount the code so edits are tested without rebuilding the image.
+      - ./src:/app/src
+      - ./producer:/app/producer
+      - ./tests:/app/tests
 
 volumes:
   redpanda-data:

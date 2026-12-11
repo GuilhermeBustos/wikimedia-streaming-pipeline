@@ -1,6 +1,6 @@
 # Single app image for the producer, the Spark pipeline and JupyterLab.
 # Every base image here publishes linux/amd64 and linux/arm64, so this builds on both.
-FROM python:3.14-slim-trixie
+FROM python:3.14-slim-trixie AS app
 
 # uv, copied from its official multi-arch image (pinned to the version used on the host).
 COPY --from=ghcr.io/astral-sh/uv:0.12.22 /uv /uvx /usr/local/bin/
@@ -64,3 +64,11 @@ RUN mkdir -p /app/data
 ENV DATA_DIR=/app/data
 
 CMD ["python", "-c", "from pipeline.config import load_settings; print(load_settings())"]
+
+# Test image: the app image plus the dev dependencies (pytest) and the tests.
+# Build/run with `docker compose run --rm tests`; the default build target stays `app`.
+FROM app AS test
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked
+COPY tests ./tests
+CMD ["pytest"]

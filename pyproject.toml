@@ -23,7 +23,8 @@ build-backend = "uv_build"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["src", "producer", "tests"]
+# First-party roots: "." holds the `producer` package, "tests" holds `helpers`.
+src = [".", "src", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -41,3 +42,6 @@ quote-style = "double"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `producer` is a top-level package next to `src/`, not installed; make it importable.
+pythonpath = ["."]
+addopts = "-ra"

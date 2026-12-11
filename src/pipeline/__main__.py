@@ -1,9 +1,7 @@
 """Run the streaming stages: `python -m pipeline [--stages bronze silver gold]`.
 
-Each stage starts one or more streaming queries, all in one Spark session. The process
-runs until it gets SIGTERM/SIGINT (e.g. `docker compose stop`), then stops each query
-cleanly so its checkpoint is consistent, or until one query fails (it then exits with an
-error and Compose restarts it; the checkpoints make the restart resume where it stopped).
+All queries share one Spark session and run until SIGTERM/SIGINT or until one of them fails.
+Checkpoints let a restart resume where it stopped.
 """
 
 from __future__ import annotations
@@ -30,16 +28,15 @@ Starter = Callable[[SparkSession, Settings], StreamingQuery]
 
 STAGES: dict[str, list[Starter]] = {
     "bronze": [start_bronze],
-    # Quarantine is silver's reject output; running one without the other would lose rows.
     "silver": [start_silver, start_quarantine],
     "gold": [partial(start_aggregation, name=name) for name in AGGREGATIONS],
 }
 
-# How often the main loop wakes up to check for a stop signal.
 POLL_INTERVAL_S = 5
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Start the selected stages and keep them running until a stop signal or a failure."""
     parser = argparse.ArgumentParser(description="Wikimedia streaming pipeline")
     parser.add_argument(
         "--stages",
@@ -72,7 +69,6 @@ def main(argv: list[str] | None = None) -> None:
                 query = start(spark, settings)
                 log.info("started query %r (id=%s)", query.name, query.id)
 
-        # Returns True once any query has ended; raises if that query failed.
         while not stop.is_set():
             if spark.streams.awaitAnyTermination(POLL_INTERVAL_S):
                 log.warning("a query ended on its own; shutting down")

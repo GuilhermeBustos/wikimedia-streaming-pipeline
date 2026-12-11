@@ -1,8 +1,6 @@
 """Runtime settings for the producer and every pipeline stage.
 
-Values come from environment variables (injected by Docker Compose from `.env`),
-falling back to the defaults below. Nothing else in the project should hardcode a
-host, topic, path or duration: import `load_settings()` instead.
+Values come from environment variables (set by Docker Compose), with the defaults below.
 """
 
 from __future__ import annotations
@@ -26,12 +24,13 @@ DEFAULT_WINDOW_DURATION = "1 minute"
 DEFAULT_SLIDE_DURATION = "30 seconds"
 DEFAULT_TRIGGER_INTERVAL = "30 seconds"
 
-# Spark interval strings such as "30 seconds", "1 minute", "2 hours".
 _INTERVAL_RE = re.compile(r"^\d+ (second|minute|hour|day)s?$")
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
+    """Immutable settings; the output paths all derive from `data_dir`."""
+
     kafka_bootstrap_servers: str
     kafka_topic: str
     sse_url: str
@@ -60,16 +59,18 @@ class Settings:
         return self.data_dir / "gold"
 
     def checkpoint_path(self, stream_name: str) -> Path:
-        """Checkpoint location for one streaming query (e.g. "bronze", "gold_edits_per_wiki")."""
+        """Checkpoint folder of one streaming query."""
         return self.checkpoint_dir / stream_name
 
 
 def _get(env: Mapping[str, str], key: str, default: str) -> str:
+    """Read a variable, treating blank as unset."""
     value = env.get(key, "").strip()
     return value or default
 
 
 def _interval(env: Mapping[str, str], key: str, default: str) -> str:
+    """Read a Spark interval such as "30 seconds", rejecting anything malformed."""
     value = _get(env, key, default)
     if not _INTERVAL_RE.match(value):
         raise ValueError(

@@ -1,15 +1,7 @@
 """Minimal Server-Sent Events (SSE) client with automatic reconnects.
 
-Wikimedia EventStreams speaks plain SSE over HTTP:
-
-    event: message
-    id: [{"topic": "...", "partition": 0, "timestamp": 1797012232270}, ...]
-    data: {"$schema": "/mediawiki/recentchange/1.0.0", ...}
-    <blank line>
-
-`parse_sse` turns those lines into `SseEvent`s. `stream_events` keeps one HTTP
-connection open, and when it drops it reconnects with exponential backoff, sending
-the last seen `id` back as `Last-Event-ID` so the server resumes where it stopped.
+`parse_sse` turns text lines into events. `stream_events` keeps the HTTP connection open and,
+when it drops, reconnects with exponential backoff and resumes from the last event id.
 """
 
 from __future__ import annotations
@@ -24,9 +16,7 @@ import requests
 
 log = logging.getLogger(__name__)
 
-# HTTP and reconnect tuning (protocol details, not pipeline settings).
 CONNECT_TIMEOUT_S = 10.0
-# recentchange emits several events per second; a minute of silence means a dead connection.
 READ_TIMEOUT_S = 60.0
 MIN_BACKOFF_S = 1.0
 MAX_BACKOFF_S = 60.0
@@ -34,26 +24,31 @@ MAX_BACKOFF_S = 60.0
 
 @dataclass(frozen=True, slots=True)
 class SseEvent:
+    """One event received from the stream."""
+
     event: str
     data: str
     id: str | None
 
 
 def parse_sse(lines: Iterable[str]) -> Iterator[SseEvent]:
-    """Parse SSE lines (without line terminators) into events, per the WHATWG spec."""
+    """Parse SSE lines into events, per the WHATWG spec.
+
+    A blank line ends an event. Keep-alive lines (starting with ":") and unknown fields are
+    ignored.
+    """
     event_type = ""
     data: list[str] = []
     last_id: str | None = None
 
     for line in lines:
         if not line:
-            # Blank line: dispatch the buffered event, if it carried any data.
             if data:
                 yield SseEvent(event=event_type or "message", data="\n".join(data), id=last_id)
             event_type, data = "", []
             continue
         if line.startswith(":"):
-            continue  # comment / keep-alive (Wikimedia sends ":ok")
+            continue
 
         field, sep, value = line.partition(":")
         if sep and value.startswith(" "):
@@ -68,17 +63,21 @@ def parse_sse(lines: Iterable[str]) -> Iterator[SseEvent]:
                 if "\0" not in value:
                     last_id = value
             case _:
-                pass  # "retry" and unknown fields are ignored
+                pass
 
 
 def _decode_lines(resp: requests.Response) -> Iterator[str]:
-    # Split on raw bytes: bytes.splitlines only breaks on \n / \r, whereas str.splitlines
-    # would also break on Unicode separators (e.g. U+2028) that may appear inside JSON data.
+    """Yield the response's lines as text.
+
+    Lines are split as bytes because `str.splitlines` would also break on Unicode separators
+    that can appear inside the JSON.
+    """
     for raw in resp.iter_lines(chunk_size=None):
         yield raw.decode("utf-8", errors="replace")
 
 
 def _retry_after(resp: requests.Response) -> float | None:
+    """Seconds the server asked to wait, if it sent a numeric `Retry-After`."""
     value = resp.headers.get("Retry-After", "")
     return float(value) if value.isdigit() else None
 
@@ -89,7 +88,10 @@ def stream_events(
     stop: threading.Event,
     session: requests.Session | None = None,
 ) -> Iterator[SseEvent]:
-    """Yield events from `url` until `stop` is set, reconnecting on any failure."""
+    """Yield events from `url` until `stop` is set, reconnecting on any failure.
+
+    Waits are random up to the current backoff, unless the server sends `Retry-After`.
+    """
     session = session or requests.Session()
     last_event_id: str | None = None
     backoff = MIN_BACKOFF_S
@@ -130,7 +132,6 @@ def stream_events(
 
         if stop.is_set():
             return
-        # Full jitter, so several clients don't reconnect in lockstep.
         delay = wait if wait is not None else random.uniform(0, backoff)
         log.info("reconnecting in %.1fs", delay)
         stop.wait(delay)

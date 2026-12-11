@@ -1,3 +1,5 @@
+"""Silver: validation rules, canary filter, column types and the silver/quarantine split."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -17,7 +19,7 @@ from pipeline.silver import (
 
 @pytest.fixture
 def validated(bronze_df):
-    """payloads -> validated DataFrame (parse, drop canary, validate)."""
+    """Build a validated DataFrame from payloads."""
 
     def run(payloads):
         return validate(drop_canary(parse_events(bronze_df(payloads))))
@@ -26,6 +28,7 @@ def validated(bronze_df):
 
 
 def errors_of(validated_df) -> list[list[str]]:
+    """Validation errors of each row, in Kafka offset order."""
     rows = validated_df.orderBy("kafka_offset").collect()
     return [list(r.validation_errors) for r in rows]
 
@@ -53,11 +56,10 @@ def test_valid_edit_passes_every_rule(validated):
         (make_event(at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1)), ["event_time_in_future"]),
         (make_event(revision=MISSING), ["missing_revision"]),
         (make_event(length={"old": 5, "new": -1}), ["negative_length"]),
-        # Several broken rules are all reported, in rule order.
         (
             make_event(wiki=MISSING, title=MISSING, type="weird"),
             ["missing_wiki", "missing_title", "invalid_type"],
-        ),  # noqa: E501
+        ),
     ],
 )
 def test_each_rule_reports_its_own_reason(validated, payload, expected):
@@ -92,9 +94,9 @@ def test_to_silver_flattens_and_types_columns(validated):
 @pytest.mark.parametrize(
     ("overrides", "delta"),
     [
-        ({"length": {"old": 500, "new": 380}}, -120),  # content removed
-        ({"type": "new", "length": {"new": 64}, "revision": {"new": 1}}, 64),  # whole new page
-        ({"type": "categorize", "length": MISSING, "revision": MISSING}, None),  # no content
+        ({"length": {"old": 500, "new": 380}}, -120),
+        ({"type": "new", "length": {"new": 64}, "revision": {"new": 1}}, 64),
+        ({"type": "categorize", "length": MISSING, "revision": MISSING}, None),
     ],
 )
 def test_bytes_delta(validated, overrides, delta):
@@ -109,7 +111,7 @@ def test_valid_and_invalid_rows_are_split(validated):
 
     assert [r.event_id for r in silver] == ["ok"]
     assert [list(r.validation_errors) for r in quarantine] == [["missing_wiki"], ["malformed_json"]]
-    assert quarantine[1].raw_json == "{broken"  # raw text kept for inspection / replay
+    assert quarantine[1].raw_json == "{broken"
     assert quarantine[1].event_id is None
     assert all(r.quarantined_at is not None and r.ingest_date is not None for r in quarantine)
 

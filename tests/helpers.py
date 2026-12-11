@@ -9,10 +9,8 @@ import uuid
 from typing import Any
 
 UTC = dt.UTC
-# A fixed, past instant: event_time_in_future can never fire by accident.
 T0 = dt.datetime(2026, 1, 1, 10, 0, 0, tzinfo=UTC)
 
-# Marks a field to delete in `make_event(**overrides)`.
 MISSING = object()
 
 _BASE_EVENT: dict[str, Any] = {
@@ -40,7 +38,7 @@ _BASE_EVENT: dict[str, Any] = {
 
 
 def make_event(at: dt.datetime = T0, event_id: str | None = None, **overrides: Any) -> dict:
-    """A valid `recentchange` edit at `at`; `overrides` replace fields (MISSING deletes one)."""
+    """A valid edit event at `at`; `overrides` replace fields, and MISSING deletes one."""
     event = copy.deepcopy(_BASE_EVENT)
     event["meta"]["id"] = event_id or str(uuid.uuid4())
     event["meta"]["dt"] = at.isoformat().replace("+00:00", "Z")
@@ -54,5 +52,5 @@ def make_event(at: dt.datetime = T0, event_id: str | None = None, **overrides: A
 
 
 def to_raw(payload: dict | str | None) -> str | None:
-    """Kafka value text: dicts are serialized, strings (e.g. broken JSON) and None kept as-is."""
+    """Kafka value text: dicts are serialized, strings and None are kept as they are."""
     return json.dumps(payload) if isinstance(payload, dict) else payload

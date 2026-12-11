@@ -1,14 +1,6 @@
 """End to end, as real streaming queries: bronze files -> silver + quarantine -> gold.
 
-Uses the same `start_*` functions the pipeline runs, pointed at a temporary data folder.
-Bronze is fed by writing Parquet files into its folder, in rounds, and after each round
-every query processes what is available. With 1-minute windows and a 1-minute watermark:
-
-- round 1 (events at 10:00:10-10:00:20, a duplicate, broken JSON): silver dedups,
-  quarantine gets the broken row, gold writes nothing (the 10:00 window is still open);
-- round 2 (event at 10:05:00): the watermark moves to 10:04:00, past the window's end;
-- round 3 (event at 10:05:10): the next gold batch writes the closed 10:00 window, once;
-- round 4 (an event at 10:00:30, now too late): dropped, the window is not rewritten.
+Bronze is fed in rounds, with 1-minute windows and a 1-minute watermark.
 """
 
 from __future__ import annotations
@@ -42,6 +34,7 @@ def settings(tmp_path):
 
 @pytest.fixture
 def pipeline(spark, settings):
+    """Silver, quarantine and one gold query, running on a temporary data folder."""
     queries = [
         start_silver(spark, settings),
         start_quarantine(spark, settings),
@@ -53,6 +46,12 @@ def pipeline(spark, settings):
 
 
 def test_silver_quarantine_and_gold_windows(spark, settings, bronze_df, pipeline):
+    """Follow one window from open to closed.
+
+    1. Two events, a duplicate and broken JSON: deduplicated and quarantined; gold is still empty.
+    2. Two later events push the watermark past the window's end: it is written, once.
+    3. An event for the closed window arrives too late: dropped, and the window doesn't change.
+    """
     offset = 0
 
     def feed(payloads):
@@ -60,7 +59,6 @@ def test_silver_quarantine_and_gold_windows(spark, settings, bronze_df, pipeline
         df = bronze_df(payloads, start_offset=offset)
         df.write.mode("append").partitionBy("ingest_date").parquet(str(settings.bronze_path))
         offset += len(payloads)
-        # Upstream queries first; a few passes let each stage see the previous one's output.
         for _ in range(3):
             for q in pipeline:
                 q.processAllAvailable()
@@ -75,7 +73,6 @@ def test_silver_quarantine_and_gold_windows(spark, settings, bronze_df, pipeline
         df = read(settings.gold_path / "bot_share")
         return [] if df is None else df.orderBy("window_start").collect()
 
-    # Round 1: two good events, one duplicate (same event_id), one broken payload.
     first = make_event(at(10), event_id="a", bot=True)
     feed([first, make_event(at(20), event_id="b"), first, "{broken"])
 
@@ -83,9 +80,8 @@ def test_silver_quarantine_and_gold_windows(spark, settings, bronze_df, pipeline
     assert [list(r.validation_errors) for r in read(settings.quarantine_path).collect()] == [
         ["malformed_json"]
     ]
-    assert gold_rows() == []  # window 10:00-10:01 still open
+    assert gold_rows() == []
 
-    # Rounds 2 and 3: later events push the watermark past 10:01, closing that window.
     feed([make_event(at(300), event_id="c")])
     feed([make_event(at(310), event_id="d")])
 
@@ -95,9 +91,7 @@ def test_silver_quarantine_and_gold_windows(spark, settings, bronze_df, pipeline
     assert w.window_start == T0.replace(tzinfo=None)
     assert (w.events, w.bot_events, w.human_events, w.bot_share) == (2, 1, 1, 0.5)
 
-    # Round 4: an event for the closed window arrives too late and is dropped.
     feed([make_event(at(30), event_id="late")])
 
     assert "late" not in silver_ids()
-    # The closed window was written once and never updated.
     assert [r.events for r in gold_rows() if r.window_start == w.window_start] == [2]

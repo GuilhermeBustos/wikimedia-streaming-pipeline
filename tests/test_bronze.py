@@ -1,3 +1,5 @@
+"""Bronze transform: raw JSON, lineage columns and the declared schema."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -5,7 +7,10 @@ import datetime as dt
 from pipeline.bronze import to_bronze
 from pipeline.schemas import BRONZE_SCHEMA
 
-KAFKA_COLUMNS = "key binary, value binary, topic string, partition int, offset long, timestamp timestamp, timestampType int"  # noqa: E501
+KAFKA_COLUMNS = (
+    "key binary, value binary, topic string, partition int, offset long, "
+    "timestamp timestamp, timestampType int"
+)
 
 
 def test_to_bronze_keeps_raw_json_and_lineage(spark):
@@ -16,7 +21,7 @@ def test_to_bronze_keeps_raw_json_and_lineage(spark):
     row = to_bronze(kafka_df).first()
 
     assert row.kafka_key == "enwiki"
-    assert row.raw_json == '{"a": 1}'  # untouched text
+    assert row.raw_json == '{"a": 1}'
     assert (row.topic, row.partition, row.offset) == ("wikimedia.recentchange", 2, 42)
     assert row.kafka_timestamp == ts
     assert row.ingest_date == ts.date()

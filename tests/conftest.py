@@ -1,8 +1,4 @@
-"""Shared fixtures.
-
-Spark tests need Java, so they run in the test container (`docker compose run --rm tests`),
-never on the host. The pure-Python tests (config, SSE, producer) don't touch Spark.
-"""
+"""Shared fixtures. Spark tests need Java, so run them with `docker compose run --rm tests`."""
 
 from __future__ import annotations
 
@@ -17,6 +13,7 @@ from helpers import to_raw
 
 @pytest.fixture(scope="session")
 def spark() -> Iterator[Any]:
+    """One Spark session for the whole test run."""
     from pipeline.spark import build_spark
 
     session = build_spark("tests")

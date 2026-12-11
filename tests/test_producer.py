@@ -1,3 +1,5 @@
+"""Producer: Kafka key choice, SSE parsing and reconnects."""
+
 from __future__ import annotations
 
 import json
@@ -10,8 +12,6 @@ import producer.sse as sse
 from producer.main import message_key
 from producer.sse import SseEvent, parse_sse, stream_events
 
-# --- message_key ---------------------------------------------------------------------
-
 
 def test_key_is_the_wiki_field():
     assert message_key(json.dumps({"wiki": "enwiki"})) == b"enwiki"
@@ -23,9 +23,6 @@ def test_key_is_the_wiki_field():
 )
 def test_no_key_for_unusable_payloads(data):
     assert message_key(data) is None
-
-
-# --- parse_sse -----------------------------------------------------------------------
 
 
 def test_parses_a_message_event():
@@ -61,10 +58,9 @@ def test_incomplete_trailing_event_is_not_dispatched():
     assert list(parse_sse(["data: never finished"])) == []
 
 
-# --- stream_events (reconnects) ------------------------------------------------------
-
-
 class FakeResponse:
+    """Minimal stand-in for a streaming `requests.Response`."""
+
     def __init__(self, status: int = 200, lines: list[str] | None = None) -> None:
         self.status_code = status
         self.headers: dict[str, str] = {}
@@ -100,10 +96,10 @@ class FakeSession:
 
 
 def test_reconnects_and_resumes_from_last_event_id(monkeypatch):
-    monkeypatch.setattr(sse.random, "uniform", lambda a, b: 0.0)  # no backoff sleep
+    monkeypatch.setattr(sse.random, "uniform", lambda a, b: 0.0)
     session = FakeSession(
         [
-            FakeResponse(lines=["id: first", "data: 1", ""]),  # stream then closes
+            FakeResponse(lines=["id: first", "data: 1", ""]),
             requests.ConnectionError("boom"),
             FakeResponse(status=503),
             FakeResponse(lines=["id: second", "data: 2", ""]),

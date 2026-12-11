@@ -1,8 +1,4 @@
-"""Gold aggregations, checked in batch mode (the watermark is a no-op on batch DataFrames).
-
-Window size and slide come from settings: 1-minute windows sliding every 30 seconds.
-Streaming behavior (watermark, append output, late data) is covered in test_streaming.py.
-"""
+"""Gold aggregations in batch mode; streaming behavior is covered in test_streaming.py."""
 
 from __future__ import annotations
 
@@ -28,6 +24,8 @@ def naive(t: dt.datetime) -> dt.datetime:
 
 @pytest.fixture
 def silver(bronze_df):
+    """Build a silver DataFrame from payloads."""
+
     def build(payloads):
         return to_silver(validate(drop_canary(parse_events(bronze_df(payloads)))))
 
@@ -40,7 +38,7 @@ def test_edits_per_wiki_counts_each_wiki_in_tumbling_windows(silver):
         make_event(at(20), user="B", bot=True),
         make_event(at(40), user="A", type="new", length={"new": 10}, revision={"new": 1}),
         make_event(at(30), wiki="dewiki"),
-        make_event(at(65), user="C"),  # next window
+        make_event(at(65), user="C"),
     ]
     rows = edits_per_wiki(silver(events), SETTINGS).orderBy("window_start", "wiki").collect()
 
@@ -67,9 +65,9 @@ def test_bot_share_across_all_wikis(silver):
 
 def test_bytes_changed_uses_sliding_windows(silver):
     events = [
-        make_event(at(10), length={"old": 100, "new": 150}),  # +50, in windows 09:59:30 and 10:00
-        make_event(at(40), length={"old": 100, "new": 70}),  # -30, in windows 10:00 and 10:00:30
-        make_event(at(45), type="log", revision=MISSING, length=MISSING),  # no content: ignored
+        make_event(at(10), length={"old": 100, "new": 150}),
+        make_event(at(40), length={"old": 100, "new": 70}),
+        make_event(at(45), type="log", revision=MISSING, length=MISSING),
     ]
     rows = bytes_changed(silver(events), SETTINGS).orderBy("window_start").collect()
 

@@ -1,3 +1,5 @@
+"""Settings: defaults, environment overrides, paths and interval validation."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -62,4 +64,4 @@ def test_invalid_interval_is_rejected(value):
 def test_settings_are_immutable():
     s = load_settings({})
     with pytest.raises(AttributeError):
-        s.kafka_topic = "x"  # type: ignore[misc]
+        s.kafka_topic = "x"

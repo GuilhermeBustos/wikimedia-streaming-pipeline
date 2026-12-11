@@ -73,7 +73,16 @@ services:
     command: ["python", "-m", "producer"]
     restart: unless-stopped
 
-  # pipeline (steps 4-6) is added with its code.
+  # Spark Structured Streaming: Kafka -> bronze (later silver/quarantine and gold) Parquet.
+  pipeline:
+    <<: *app
+    command: ["python", "-m", "pipeline"]
+    restart: unless-stopped
+    # Let running micro-batches finish and checkpoints settle on `docker compose stop`.
+    stop_grace_period: 60s
+    ports:
+      # Spark UI (jupyter already uses 4040 on the host)
+      - "127.0.0.1:4041:4040"
 
   jupyter:
     <<: *app

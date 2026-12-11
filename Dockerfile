@@ -29,6 +29,27 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     uv sync --locked --no-dev --no-install-project
 
+# Spark's Kafka source is not bundled with PySpark. Bake its jars (and the two dependencies
+# PySpark lacks) into PySpark's own jars folder, so every Spark session, pipeline and notebook
+# alike, finds them with no runtime download. Versions must match the PySpark in uv.lock.
+ARG SPARK_VERSION=4.3.0
+ARG MAVEN=https://repo1.maven.org/maven2
+ADD --checksum=sha256:3e458fbf575e8bcdb58f2f3b1a6c51b60e47a75c627f242bc6911fb04de6939b \
+    ${MAVEN}/org/apache/spark/spark-sql-kafka-0-10_2.13/${SPARK_VERSION}/spark-sql-kafka-0-10_2.13-${SPARK_VERSION}.jar \
+    /opt/spark-extra-jars/
+ADD --checksum=sha256:e36eeca0a3950518567fa8d744e9948880fdc79a478baadad00e305d145d97c9 \
+    ${MAVEN}/org/apache/spark/spark-token-provider-kafka-0-10_2.13/${SPARK_VERSION}/spark-token-provider-kafka-0-10_2.13-${SPARK_VERSION}.jar \
+    /opt/spark-extra-jars/
+ADD --checksum=sha256:014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8 \
+    ${MAVEN}/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar \
+    /opt/spark-extra-jars/
+ADD --checksum=sha256:f77a5060d6936a9144023584232f9de3f2248f1abfe156e9d31795f18770674f \
+    ${MAVEN}/org/apache/commons/commons-pool2/2.13.1/commons-pool2-2.13.1.jar \
+    /opt/spark-extra-jars/
+RUN python -c "import pyspark, sys; v = pyspark.__version__; \
+sys.exit(0 if v == '${SPARK_VERSION}' else f'PySpark {v} != SPARK_VERSION ${SPARK_VERSION}: update the Kafka jars')" \
+    && cp /opt/spark-extra-jars/*.jar "$(python -c 'import os, pyspark; print(os.path.dirname(pyspark.__file__))')/jars/"
+
 # Then the project itself.
 COPY pyproject.toml uv.lock ./
 COPY src ./src

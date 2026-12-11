@@ -35,6 +35,9 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
 
+# The producer is a plain package run with `python -m producer` from /app.
+COPY producer ./producer
+
 # Pipeline output (bronze/silver/quarantine/gold/checkpoints); bind-mounted by Compose.
 RUN mkdir -p /app/data
 ENV DATA_DIR=/app/data

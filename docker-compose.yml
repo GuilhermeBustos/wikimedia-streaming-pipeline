@@ -67,7 +67,13 @@ services:
       redpanda:
         condition: service_healthy
 
-  # producer (step 3) and pipeline (steps 4-6) are added with their code.
+  # Reads Wikimedia EventStreams (SSE) and writes each event to the Kafka topic.
+  producer:
+    <<: *app
+    command: ["python", "-m", "producer"]
+    restart: unless-stopped
+
+  # pipeline (steps 4-6) is added with its code.
 
   jupyter:
     <<: *app
